@@ -73,10 +73,15 @@ def validate_id_token(id_token):
         audience=SHOPIFY_CLIENT_ID,
     )
 
-    issuer_host = urlparse(payload['iss']).hostname
-    dest_host = urlparse(payload['dest']).hostname
-    if issuer_host != dest_host:
-        raise ValueError('Token issuer and destination do not match')
+    # Matching hostnames isn't enough: ID tokens for other surfaces can share
+    # the store's hostname. An admin ID token has `dest` set to exactly the
+    # store's origin and `iss` set to that origin followed by `/admin`.
+    dest = payload['dest']
+    dest_url = urlparse(dest)
+    if dest_url.scheme != 'https' or dest != f'https://{dest_url.hostname}':
+        raise ValueError('Token destination is not a store origin')
+    if payload['iss'] != f'{dest}/admin':
+        raise ValueError('Token issuer is not the store admin')
 
     return payload
 # [END token-exchange.validate-id-token]
