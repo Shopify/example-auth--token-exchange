@@ -486,6 +486,48 @@ def refresh_route_separates_failure_kinds():
     assert transient.body == {'error': 'Token refresh failed'}
 
 
+@scenario(
+    'an ID token without the admin issuer and destination is rejected before exchange'
+)
+def non_admin_id_token_rejected():
+    shop = fresh_shop()
+    now = int(time.time())
+    # Each pair has matching hostnames, which is all this sample used to check.
+    # An admin ID token has `dest` set to exactly the store's origin and `iss`
+    # set to that origin followed by `/admin`.
+    not_admin = [
+        {'iss': f'https://{shop}', 'dest': f'https://{shop}'},
+        {'iss': f'https://{shop}/admin', 'dest': f'https://{shop}/'},
+        {'iss': f'http://{shop}/admin', 'dest': f'http://{shop}'},
+    ]
+
+    for claims in not_admin:
+        id_token = jwt.encode(
+            {
+                **claims,
+                'aud': CLIENT_ID,
+                'sub': USER_SUB,
+                'exp': now + 60,
+                'nbf': now - 10,
+            },
+            CLIENT_SECRET,
+            algorithm='HS256',
+        )
+        result = Result(
+            client.post(
+                '/exchange/offline',
+                headers={'Authorization': f'Bearer {id_token}'},
+            )
+        )
+        label = f"iss {claims['iss']}, dest {claims['dest']}"
+        assert result.status == 401, label
+        assert result.body == {'error': 'Invalid ID token'}, label
+
+    assert len(shopify.calls_of_type('exchange')) == 0, (
+        'a rejected ID token must never reach the token endpoint'
+    )
+
+
 # ---------------------------------------------------------------------------
 # Runner
 # ---------------------------------------------------------------------------

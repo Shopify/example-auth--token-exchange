@@ -80,10 +80,15 @@ function validateIdToken(idToken) {
     audience: SHOPIFY_CLIENT_ID,
   });
 
-  const issuerHost = new URL(payload.iss).hostname;
-  const destHost = new URL(payload.dest).hostname;
-  if (issuerHost !== destHost) {
-    throw new Error('Token issuer and destination do not match');
+  // Matching hostnames isn't enough: ID tokens for other surfaces can share
+  // the store's hostname. An admin ID token has `dest` set to exactly the
+  // store's origin and `iss` set to that origin followed by `/admin`.
+  const dest = new URL(payload.dest);
+  if (dest.protocol !== 'https:' || payload.dest !== dest.origin) {
+    throw new Error('Token destination is not a store origin');
+  }
+  if (payload.iss !== `${dest.origin}/admin`) {
+    throw new Error('Token issuer is not the store admin');
   }
 
   return payload;

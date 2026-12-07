@@ -510,6 +510,52 @@ scenario(
   },
 );
 
+scenario(
+  'an ID token without the admin issuer and destination is rejected before exchange',
+  async () => {
+    const shop = freshShop();
+    const now = Math.floor(Date.now() / 1000);
+    // Each pair has matching hostnames, which is all this sample used to check.
+    // An admin ID token has `dest` set to exactly the store's origin and `iss`
+    // set to that origin followed by `/admin`.
+    const notAdmin = [
+      {iss: `https://${shop}`, dest: `https://${shop}`},
+      {iss: `https://${shop}/admin`, dest: `https://${shop}/`},
+      {iss: `http://${shop}/admin`, dest: `http://${shop}`},
+    ];
+
+    for (const claims of notAdmin) {
+      const idToken = jwt.sign(
+        {
+          ...claims,
+          aud: CLIENT_ID,
+          sub: USER_SUB,
+          exp: now + 60,
+          nbf: now - 10,
+        },
+        CLIENT_SECRET,
+      );
+      const response = await realFetch(`${BASE}/exchange/offline`, {
+        method: 'POST',
+        headers: {Authorization: `Bearer ${idToken}`},
+      });
+      const label = `iss ${claims.iss}, dest ${claims.dest}`;
+      assert.equal(response.status, 401, label);
+      assert.deepEqual(
+        await response.json(),
+        {error: 'Invalid ID token'},
+        label,
+      );
+    }
+
+    assert.equal(
+      callsOfType('exchange').length,
+      0,
+      'a rejected ID token must never reach the token endpoint',
+    );
+  },
+);
+
 // ---------------------------------------------------------------------------
 // Runner
 // ---------------------------------------------------------------------------
